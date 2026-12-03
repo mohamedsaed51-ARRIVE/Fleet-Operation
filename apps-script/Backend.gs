@@ -908,3 +908,30 @@ function computeAnalytics_(filters) {
     driverMissingCount: total - withDriver.length
   };
 }
+
+/* ============================== تشخيص السرعة ==============================
+ * شغّل diagnoseSpeed من محرر Apps Script (Run) مرتين ورا بعض، وابعت ناتج Execution log.
+ * لا تعدّل أي بيانات؛ الكاش فقط يُمسح في أول الدالة ليظهر وقت الحالة الباردة.
+ */
+function diagnoseSpeed() {
+  const log = [];
+  const t = (label, fn) => { const s = Date.now(); const r = fn(); log.push(label + ': ' + (Date.now() - s) + ' ms'); return r; };
+  const cache = CacheService.getScriptCache();
+  log.push('CACHE_TTL_SECONDS=' + CONFIG.CACHE_TTL_SECONDS);
+  try { clearDataCache(); } catch (e) {}
+  RECORDS_MEMO_ = null; FILTER_MEMO_ = null;
+
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MASTER_DATA);
+  log.push('rows=' + sheet.getLastRow() + ' cols=' + sheet.getLastColumn());
+
+  const values = t('1) read sheet + build cache (cold)', () => readMasterValues_());
+  t('2) read from cache (warm)', () => cacheGetValues_(cache));
+  const built = t('3) buildNormalizedRecords_', () => buildNormalizedRecords_(values));
+  const f = {};
+  t('4) computeAnalytics_ (حساب فقط)', () => { RECORDS_MEMO_ = built; FILTER_MEMO_ = null; return computeAnalytics_(f); });
+  t('5) getAnalytics كامل (كاش بارد للناتج)', () => { RECORDS_MEMO_ = null; FILTER_MEMO_ = null; return getAnalytics(f); });
+  t('6) getAnalytics كامل (كاش ساخن للناتج)', () => { RECORDS_MEMO_ = null; FILTER_MEMO_ = null; return getAnalytics(f); });
+  if (typeof getCoreAppData === 'function') t('7) getCoreAppData', () => { RECORDS_MEMO_ = null; FILTER_MEMO_ = null; return getCoreAppData(f); });
+  Logger.log(log.join('\n'));
+  return log;
+}
