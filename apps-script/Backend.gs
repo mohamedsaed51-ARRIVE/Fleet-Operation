@@ -935,3 +935,34 @@ function diagnoseSpeed() {
   Logger.log(log.join('\n'));
   return log;
 }
+
+/**
+ * تشخيص خفيف: يطبع كل خطوة فورًا (حتى لو توقف بسبب الوقت). شغّله وابعت Execution log.
+ * لا يمسح الكاش ولا يعدّل بيانات.
+ */
+function probeSheet() {
+  const L = m => Logger.log(m);
+  let s = Date.now();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(CONFIG.SHEET_MASTER_DATA);
+  L('open: ' + (Date.now() - s) + ' ms');
+  const lastRow = sheet.getLastRow(), lastCol = sheet.getLastColumn();
+  L('lastRow=' + lastRow + ' lastCol=' + lastCol + ' maxRows=' + sheet.getMaxRows() + ' maxCols=' + sheet.getMaxColumns());
+  s = Date.now();
+  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  L('header: ' + (Date.now() - s) + ' ms');
+  let shiftCol = -1; header.forEach((h, i) => { if (shiftCol < 0 && String(h).trim().toLowerCase() === 'shift') shiftCol = i + 1; });
+  L('shiftCol=' + shiftCol);
+  const n = Math.min(2000, lastRow - 1);
+  s = Date.now();
+  const sample = sheet.getRange(2, 1, n, 14).getValues();
+  const ms = Date.now() - s;
+  L('sample read ' + n + ' rows x14 cols: ' + ms + ' ms  => تقدير القراءة الكاملة ≈ ' + Math.round(ms * (lastRow - 1) / n / 1000) + ' ثانية');
+  s = Date.now();
+  const blank = sample.filter(r => r.every(v => v === '' || v === null)).length;
+  L('blank rows in sample: ' + blank + ' of ' + n + ' (' + (Date.now() - s) + ' ms)');
+  s = Date.now();
+  const sm = buildNormalizedRecords_(sample.map(r => r.concat('')));
+  L('build ' + n + ' rows: ' + (Date.now() - s) + ' ms');
+  L('CACHE_TTL_SECONDS=' + CONFIG.CACHE_TTL_SECONDS);
+}
