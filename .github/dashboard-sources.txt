@@ -1,0 +1,5 @@
+# target (داخل pages/) | owner/repo | branch | المسار داخل المستودع المصدر
+# عدّل المسارات/الفروع لو مختلفة. سطر يبدأ بـ # يتجاهله السكربت.
+# ملاحظة: support.html في المصدر Fleet-new يُبنى بـ tools/build.py — لازم المسار هنا يشير لملف HTML الناتج (المبني) وليس parts/.
+validation.html|mohamedsaed51-ARRIVE/fleet-validation-dashboard|main|index.html
+support.html|mohamedsaed51-ARRIVE/Fleet-new|main|index.html

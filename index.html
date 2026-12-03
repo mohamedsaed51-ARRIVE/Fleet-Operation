@@ -248,7 +248,7 @@ function renderCombo() {
     body += '<div class="ov-head" style="margin-top:18px"><h2 style="--tone:#334155">Control Tower</h2></div><div class="kgrid">' + (c ?
       kcard("إجمالي الحالات", fnum(c.total), "", "#334155") + kcard("تم الحل", fnum(c.resolved), fpct(c.resolved, c.total) + " من الإجمالي", "#16a34a") +
       kcard("تم التأكيد", fnum(c.confirmed), fpct(c.confirmed, c.total) + " من الإجمالي", "#16a34a") +
-      kcard("الحل والتأكيد", fpct((c.resolved || 0) + (c.confirmed || 0), c.total), "(تم الحل + تم التأكيد) ÷ الإجمالي", "#0837c9") : '<div class="ov-empty">بيانات Control Tower غير متاحة حاليًا.</div>') + '</div>';
+      kcard("الحل والتأكيد", fpct((c.resolved || 0) + (c.confirmed || 0), c.total), "(تم الحل + تم التأكيد) ÷ الإجمالي", "#0837c9") : '<div class="ov-empty">' + (bridgeOf("support") ? "بيانات Control Tower غير متاحة حاليًا." : "جارٍ تحميل بيانات Control Tower… (التحليل يستغرق وقتًا، وسيظهر تلقائيًا)") + '</div>') + '</div>';
     body += '<div class="ov-head" style="margin-top:18px"><h2 style="--tone:#00a9c4">Validation</h2></div><div class="kgrid">' + (v ?
       kcard("إجمالي Validation", fnum(vt), "", "#00a9c4") + kcard("مشاكل التسليم", fnum(v.del), fpct(v.del, vt) + " من Validation", "#00a9c4") +
       kcard("الإلغاءات", fnum(v.can), fpct(v.can, vt) + " من Validation", "#00a9c4") + kcard("لم يتم التأكيد", fnum(v.unc), fpct(v.unc, vt) + " من Validation", "#00a9c4") +

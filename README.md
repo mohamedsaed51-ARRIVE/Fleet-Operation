@@ -31,3 +31,9 @@
 - «المؤشرات الرئيسية»: ملخص مجمّع Control Tower + Validation مع فلتر الشهر (يقرأ من الجسر `window.__deck` في اللوحتين).
 - العرض التقديمي: زر «تنزيل PowerPoint» يولّد ملف .pptx (كل شريحة صورة بنفس التصميم؛ غير قابلة للتحرير النصي) — يحتاج إنترنت لتحميل مكتبتي PptxGenJS وhtml2canvas من cdnjs.
 - Control Tower: قائمة التنقل (الملخص التنفيذي / أداء الفروع …) أفقية أعلى الصفحة بدل الشريط الجانبي.
+
+## المزامنة التلقائية للّوحات
+
+- `.github/workflows/sync-dashboards.yml` يسحب آخر نسخة من مستودعات اللوحات (المعرّفة في `.github/dashboard-sources.txt`) إلى `pages/` ويعمل commit تلقائيًا: كل ساعة، أو يدويًا من تبويب Actions، أو فورًا عند `repository_dispatch` بنوع `dashboard-updated`.
+- لا يستبدل ملفًا إلا لو المصدر HTML صالح ويحتوي الجسر `window.__deck` (المطلوب للملخص والعرض التقديمي). أي لوحة مصدرها لا يحتويه تُتخطّى وتظهر في ملخص تشغيل الـ Action.
+- لتحديث فوري عند أي push في مستودع لوحة: أضف في ذلك المستودع Action يستدعي `POST /repos/<owner>/Fleet-Operation/dispatches` بـ `{"event_type":"dashboard-updated"}` (يحتاج توكن بصلاحية contents:write على هذا المستودع).

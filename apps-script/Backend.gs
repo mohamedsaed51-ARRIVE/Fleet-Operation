@@ -50,13 +50,18 @@ function readMasterValues_() {
   const lastCol = 14; // through Employee column; 15-17 intentionally ignored
   if (lastRow < 2) return [];
 
-  const values = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
   // عمود shift (الفترة داخل الشيفت): نبحث عنه باسم الرأس "shift" ونضيف قيمته كعمود 15 لكل صف (فارغ لو غير موجود)
+  // قراءة واحدة للنطاق كله (بدل قراءتين منفصلتين) — أسرع على الشيتات الكبيرة
   const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   let shiftCol = -1;
   header.forEach((h, i) => { if (shiftCol < 0 && String(h).trim().toLowerCase() === 'shift') shiftCol = i + 1; });
-  const shiftVals = shiftCol > 0 ? sheet.getRange(2, shiftCol, lastRow - 1, 1).getValues() : null;
-  for (let i = 0; i < values.length; i++) values[i].push(shiftVals ? shiftVals[i][0] : '');
+  const width = Math.max(lastCol, shiftCol);
+  const raw = sheet.getRange(2, 1, lastRow - 1, width).getValues();
+  const values = raw.map(row => {
+    const out = row.slice(0, lastCol);
+    out.push(shiftCol > 0 ? row[shiftCol - 1] : '');
+    return out;
+  });
   cachePutValues_(cache, values);
   return values;
 }
@@ -66,6 +71,11 @@ function buildNormalizedRecords_(values) {
   const C = CONFIG.COLS;
   const records = [];
   let invalidDateCount = 0;
+  // أداء: Utilities.formatDate بطيئة (≈ملّي ثانية لكل استدعاء × 3 لكل صف). نحسب نفس النصوص مباشرة من مكوّنات التاريخ
+  // (بتوقيت الـ Script كما في year/month/day أصلًا) فنفس النتائج بسرعة أكبر بكثير.
+  const p2 = n => (n < 10 ? '0' : '') + n;
+  const monthKeyOf = d => d.getFullYear() + '-' + p2(d.getMonth() + 1);
+  const dateKeyOf = d => monthKeyOf(d) + '-' + p2(d.getDate());
 
   values.forEach((row, i) => {
     const isBlank = row.every(v => v === '' || v === null);
@@ -85,10 +95,10 @@ function buildNormalizedRecords_(values) {
       sourceId: cleanString_(row[C.SOURCE_ID - 1]),
       lastUpdateRaw: cleanString_(row[C.LAST_UPDATE - 1]), // NOTE: not a timestamp — see README limitations
       recordId: recordId,
-      recordIdDisplay: recordId ? formatTimestamp_(recordId) : '',
+      recordIdDisplay: recordId ? (entryDate ? dateKeyOf(entryDate) + ' ' + p2(entryDate.getHours()) + ':' + p2(entryDate.getMinutes()) : cleanString_(recordId)) : '',
       date: parsedDate,
-      dateKey: parsedDate ? toDateKey_(parsedDate) : null,
-      monthKey: parsedDate ? toMonthKey_(parsedDate) : null, // derived, not read from sheet
+      dateKey: parsedDate ? dateKeyOf(parsedDate) : null,
+      monthKey: parsedDate ? monthKeyOf(parsedDate) : null, // derived, not read from sheet
       year: parsedDate ? parsedDate.getFullYear() : null,
       month: parsedDate ? parsedDate.getMonth() + 1 : null,
       day: parsedDate ? parsedDate.getDate() : null,
@@ -165,6 +175,7 @@ const CACHE_META_KEY_ = 'fs_master_values_v4_meta';
 const CACHE_CHUNK_PREFIX_ = 'fs_master_values_v4:';
 const CACHE_CHUNK_CHARS_ = 90000;   // base64 (ASCII) => 90KB لكل قطعة، تحت حد 100KB
 const CACHE_MAX_CHUNKS_ = 60;
+function cacheTtl_() { return Math.max(Number(CONFIG.CACHE_TTL_SECONDS) || 0, 600); }   // 10 دقائق على الأقل (كانت 60ث فتُعاد القراءة والمعالجة كل دقيقة)
 
 function cacheReplacer_(key, value) {
   const orig = this[key];
@@ -218,8 +229,8 @@ function cachePutValues_(cache, values) {
     const meta = { gen: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), chunks: chunks.length, length: s.length };
     const obj = {};
     cacheChunkKeys_(meta).forEach((k, i) => { obj[k] = chunks[i]; });
-    cache.putAll(obj, CONFIG.CACHE_TTL_SECONDS);
-    cache.put(CACHE_META_KEY_, JSON.stringify(meta), CONFIG.CACHE_TTL_SECONDS);
+    cache.putAll(obj, cacheTtl_());
+    cache.put(CACHE_META_KEY_, JSON.stringify(meta), cacheTtl_());
   } catch (e) { /* الكاش تحسين فقط — لا يكسر الطلب أبدًا */ }
 }
 
@@ -806,7 +817,64 @@ function getPeriodAnalysis_(records) {
 }
 
 /* ---------------- الحزمة الكاملة ---------------- */
+/* ---------------- كاش ناتج التحليل ----------------
+ * ناتج getAnalytics صغير نسبيًا: نخزّنه (gzip + base64 على قطع) بمفتاح = جيل بيانات Master Data + الفلاتر.
+ * أي تحديث للبيانات (clearDataCache / انتهاء الكاش) يغيّر الجيل فيتجاهل الناتج القديم تلقائيًا.
+ * الكاش تحسين فقط: أي مشكلة => نحسب عادي. */
+const AN_CACHE_PREFIX_ = 'fs_an_v1:';
+const AN_CACHE_MAX_CHUNKS_ = 12;
+
+function analyticsCacheKey_(cache, filters) {
+  try {
+    const metaRaw = cache.get(CACHE_META_KEY_);
+    if (!metaRaw) return null;
+    const gen = JSON.parse(metaRaw).gen;
+    const h = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(filters || {})));
+    return AN_CACHE_PREFIX_ + gen + ':' + h;
+  } catch (e) { return null; }
+}
+
+function analyticsCacheGet_(cache, key) {
+  try {
+    const metaRaw = cache.get(key);
+    if (!metaRaw) return null;
+    const meta = JSON.parse(metaRaw), keys = [];
+    for (let i = 0; i < meta.chunks; i++) keys.push(key + ':' + i);
+    const got = cache.getAll(keys);
+    let b64 = '';
+    for (let i = 0; i < keys.length; i++) { if (typeof got[keys[i]] !== 'string') return null; b64 += got[keys[i]]; }
+    if (b64.length !== meta.length) return null;
+    return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(b64), 'application/x-gzip')).getDataAsString());
+  } catch (e) { return null; }
+}
+
+function analyticsCachePut_(cache, key, result) {
+  try {
+    const gz = Utilities.gzip(Utilities.newBlob(JSON.stringify(result), 'application/octet-stream', 'a.json'));
+    const s = Utilities.base64Encode(gz.getBytes()), chunks = [];
+    for (let pos = 0; pos < s.length; pos += CACHE_CHUNK_CHARS_) {
+      chunks.push(s.substring(pos, pos + CACHE_CHUNK_CHARS_));
+      if (chunks.length > AN_CACHE_MAX_CHUNKS_) return;
+    }
+    const obj = {};
+    chunks.forEach((c, i) => { obj[key + ':' + i] = c; });
+    cache.putAll(obj, cacheTtl_());
+    cache.put(key, JSON.stringify({ chunks: chunks.length, length: s.length }), cacheTtl_());
+  } catch (e) { /* تحسين فقط */ }
+}
+
 function getAnalytics(filters) {
+  const cache = CacheService.getScriptCache();
+  const hit0 = analyticsCacheKey_(cache, filters);
+  if (hit0) { const hit = analyticsCacheGet_(cache, hit0); if (hit) return hit; }
+  const result = computeAnalytics_(filters);
+  // الجيل قد يتكوّن أثناء الحساب (أول قراءة للشيت) فنعيد قراءة المفتاح بعد الحساب
+  const key = analyticsCacheKey_(cache, filters);
+  if (key) analyticsCachePut_(cache, key, result);
+  return result;
+}
+
+function computeAnalytics_(filters) {
   const records = getFilteredRecords_(filters);
   const total = records.length;
   const stats = outcomeStats_(records);
@@ -845,4 +913,62 @@ function getAnalytics(filters) {
     }),
     driverMissingCount: total - withDriver.length
   };
+}
+
+/* ============================== تشخيص السرعة ==============================
+ * شغّل diagnoseSpeed من محرر Apps Script (Run) مرتين ورا بعض، وابعت ناتج Execution log.
+ * لا تعدّل أي بيانات؛ الكاش فقط يُمسح في أول الدالة ليظهر وقت الحالة الباردة.
+ */
+function diagnoseSpeed() {
+  const log = [];
+  const t = (label, fn) => { const s = Date.now(); const r = fn(); log.push(label + ': ' + (Date.now() - s) + ' ms'); return r; };
+  const cache = CacheService.getScriptCache();
+  log.push('CACHE_TTL_SECONDS=' + cacheTtl_());
+  try { clearDataCache(); } catch (e) {}
+  RECORDS_MEMO_ = null; FILTER_MEMO_ = null;
+
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MASTER_DATA);
+  log.push('rows=' + sheet.getLastRow() + ' cols=' + sheet.getLastColumn());
+
+  const values = t('1) read sheet + build cache (cold)', () => readMasterValues_());
+  t('2) read from cache (warm)', () => cacheGetValues_(cache));
+  const built = t('3) buildNormalizedRecords_', () => buildNormalizedRecords_(values));
+  const f = {};
+  t('4) computeAnalytics_ (حساب فقط)', () => { RECORDS_MEMO_ = built; FILTER_MEMO_ = null; return computeAnalytics_(f); });
+  t('5) getAnalytics كامل (كاش بارد للناتج)', () => { RECORDS_MEMO_ = null; FILTER_MEMO_ = null; return getAnalytics(f); });
+  t('6) getAnalytics كامل (كاش ساخن للناتج)', () => { RECORDS_MEMO_ = null; FILTER_MEMO_ = null; return getAnalytics(f); });
+  if (typeof getCoreAppData === 'function') t('7) getCoreAppData', () => { RECORDS_MEMO_ = null; FILTER_MEMO_ = null; return getCoreAppData(f); });
+  Logger.log(log.join('\n'));
+  return log;
+}
+
+/**
+ * تشخيص خفيف: يطبع كل خطوة فورًا (حتى لو توقف بسبب الوقت). شغّله وابعت Execution log.
+ * لا يمسح الكاش ولا يعدّل بيانات.
+ */
+function probeSheet() {
+  const L = m => Logger.log(m);
+  let s = Date.now();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(CONFIG.SHEET_MASTER_DATA);
+  L('open: ' + (Date.now() - s) + ' ms');
+  const lastRow = sheet.getLastRow(), lastCol = sheet.getLastColumn();
+  L('lastRow=' + lastRow + ' lastCol=' + lastCol + ' maxRows=' + sheet.getMaxRows() + ' maxCols=' + sheet.getMaxColumns());
+  s = Date.now();
+  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  L('header: ' + (Date.now() - s) + ' ms');
+  let shiftCol = -1; header.forEach((h, i) => { if (shiftCol < 0 && String(h).trim().toLowerCase() === 'shift') shiftCol = i + 1; });
+  L('shiftCol=' + shiftCol);
+  const n = Math.min(2000, lastRow - 1);
+  s = Date.now();
+  const sample = sheet.getRange(2, 1, n, 14).getValues();
+  const ms = Date.now() - s;
+  L('sample read ' + n + ' rows x14 cols: ' + ms + ' ms  => تقدير القراءة الكاملة ≈ ' + Math.round(ms * (lastRow - 1) / n / 1000) + ' ثانية');
+  s = Date.now();
+  const blank = sample.filter(r => r.every(v => v === '' || v === null)).length;
+  L('blank rows in sample: ' + blank + ' of ' + n + ' (' + (Date.now() - s) + ' ms)');
+  s = Date.now();
+  const sm = buildNormalizedRecords_(sample.map(r => r.concat('')));
+  L('build ' + n + ' rows: ' + (Date.now() - s) + ' ms');
+  L('CACHE_TTL_SECONDS=' + cacheTtl_());
 }

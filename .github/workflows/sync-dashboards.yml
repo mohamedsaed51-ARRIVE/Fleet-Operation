@@ -1,0 +1,59 @@
+name: Sync dashboards
+
+# يسحب آخر نسخة من مستودعات اللوحات (عامة) إلى pages/ ويعمل commit تلقائيًا لو في تغيير.
+# التشغيل: كل ساعة، يدويًا (Actions ← Sync dashboards ← Run workflow)،
+# أو فورًا لما مستودع لوحة يعمل push (انظر README: repository_dispatch).
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  repository_dispatch:
+    types: [dashboard-updated]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pull dashboards from source repos
+        run: |
+          set -u
+          changed=0
+          summary="$GITHUB_STEP_SUMMARY"
+          echo "### نتيجة المزامنة" >> "$summary"
+          while IFS='|' read -r target repo branch path; do
+            case "$target" in ""|\#*) continue;; esac
+            url="https://raw.githubusercontent.com/${repo}/${branch}/${path}"
+            tmp="$(mktemp)"
+            if ! curl -fsSL --retry 3 "$url" -o "$tmp"; then
+              echo "- ❌ $target: تعذّر التحميل من $url" >> "$summary"; continue
+            fi
+            # حماية: لا نستبدل لوحة بملف فارغ أو غير HTML
+            if [ ! -s "$tmp" ] || ! grep -qi "<html" "$tmp"; then
+              echo "- ⚠️ $target: الملف المسحوب فارغ أو ليس HTML — تم التخطي" >> "$summary"; continue
+            fi
+            # حماية: جسر القراءة المطلوب للملخص والعرض التقديمي
+            if ! grep -q "window.__deck" "$tmp"; then
+              echo "- ⚠️ $target: المصدر لا يحتوي الجسر window.__deck — تم التخطي حتى لا يتعطل الملخص/العرض التقديمي" >> "$summary"; continue
+            fi
+            if cmp -s "$tmp" "pages/$target"; then
+              echo "- ✅ $target: بدون تغيير" >> "$summary"
+            else
+              cp "$tmp" "pages/$target"; changed=1
+              echo "- 🔄 $target: تم التحديث من $repo" >> "$summary"
+            fi
+          done < .github/dashboard-sources.txt
+          echo "changed=$changed" >> "$GITHUB_ENV"
+
+      - name: Commit and push
+        if: env.changed == '1'
+        run: |
+          git config user.name "dashboard-sync"
+          git config user.email "dashboard-sync@users.noreply.github.com"
+          git add pages
+          git commit -m "Sync dashboards from source repos"
+          git push
