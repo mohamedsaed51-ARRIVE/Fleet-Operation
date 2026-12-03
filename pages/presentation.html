@@ -344,6 +344,26 @@ function slides(X){
   /* 1) الغلاف */
   add(sl({cls:"dark cover",nofoot:1,nav:"الغلاف",body:'<div class="cv"><h1>تقرير أداء فريق Fleet Support</h1><p>Validation — Control Tower</p><p class="by">مقدَّم إلى: الإدارة التنفيذية &nbsp;|&nbsp; مقدَّم من: إدارة قسم المتابعة</p><div class="mo">'+lab+'</div></div>'}));
 
+  /* 1ب) أهداف أقسام Fleet Support (نص ثابت كما في تقرير أكتوبر) */
+  if(!filtering()){
+    var goalsCT=["رفع معدل نجاح عمليات التسليم","تقليل حالات الفشل التي يمكن معالجتها لحظيًا","تقليل وقت انتظار المندوب مع المرسل إليه","سرعة التواصل مع المرسل إليه أو الراسل","توثيق الإجراءات على السيستم والشيت","إبلاغ المندوب برد الراسل أو المرسل إليه بوضوح"],
+        goalsV=["زيادة نسبة حل مشاكل التسليم","إعادة أكبر عدد من الشحنات لدورة التوزيع","تقليل حالات الإلغاء والمرتجعات","تحسين سرعة التعامل مع المشاكل","تسجيل الـ Updates بصورة صحيحة على السيستم","توثيق نتائج التواصل والإجراءات لكل شحنة"];
+    var goalBox=function(t,g){return'<div class="box fill"><div class="kb navy" style="padding:10px 16px;margin-bottom:10px"><div class="l" style="font-size:20px;font-weight:800">'+t+'</div></div>'+g.map(function(x,i){return'<div style="display:flex;align-items:center;gap:12px;padding:9px 4px;border-bottom:1px solid #E5E9F2"><span style="flex:none;width:30px;height:30px;border-radius:50%;background:var(--gold);color:#fff;font-weight:800;text-align:center;line-height:30px">'+(i+1)+'</span><span style="font-size:16px">'+x+'</span></div>'}).join("")+'</div>'};
+    add(sl({tag:"عن الأقسام",title:"أهداف أقسام Fleet Support",nav:"أهداف الأقسام",body:'<div class="row" style="height:100%">'+goalBox("فريق Control Tower",goalsCT)+goalBox("فريق Validation",goalsV)+'</div>'}));
+  }
+
+  /* 1ج) مقارنة إجمالي الأوردرات شهريًا: Validation مقابل Control Tower */
+  if(V&&!filtering()){
+    var cm=X.list.map(function(m){var v=vMonth(V,m),r=X.S[m]?sMonthRow(X.S[m],m):null,c=r&&r.total!=null?r.total:null;return{m:m,v:v.tot,c:c,t:v.tot+(c||0),ok:c!=null}}).filter(function(x){return x.ok});
+    if(cm.length>1){
+      var cmr=cm.slice().reverse(),heads=[{h:"النوع"}];
+      cmr.forEach(function(x){heads.push({h:ymName(x.m)+" — العدد"});heads.push({h:"النسبة"})});
+      var rowOf=function(lbl,k){var r=[lbl];cmr.forEach(function(x){r.push(f(x[k]));r.push(pc(x[k],x.t))});return r};
+      var totRow=["الإجمالي"];cmr.forEach(function(x){totRow.push(f(x.t));totRow.push("100.0%")});
+      add(sl({tag:tagS,title:"مقارنة إجمالي عدد الأوردرات التي تم التعامل معها بواسطة Fleet Support شهريًا",nav:"مقارنة إجمالي الأوردرات شهريًا",body:table(heads,[rowOf("إجمالي Validation","v"),rowOf("إجمالي Control Tower","c")],totRow)}));
+    }
+  }
+
   /* 2) قسم Fleet Support يتكوّن من فريقين */
   if((vm||ct!=null)&&!filtering()){
     var all=(vm?vm.tot:0)+(ct||0);
