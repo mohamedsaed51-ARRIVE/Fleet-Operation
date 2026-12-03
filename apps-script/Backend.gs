@@ -71,6 +71,11 @@ function buildNormalizedRecords_(values) {
   const C = CONFIG.COLS;
   const records = [];
   let invalidDateCount = 0;
+  // أداء: Utilities.formatDate بطيئة (≈ملّي ثانية لكل استدعاء × 3 لكل صف). نحسب نفس النصوص مباشرة من مكوّنات التاريخ
+  // (بتوقيت الـ Script كما في year/month/day أصلًا) فنفس النتائج بسرعة أكبر بكثير.
+  const p2 = n => (n < 10 ? '0' : '') + n;
+  const monthKeyOf = d => d.getFullYear() + '-' + p2(d.getMonth() + 1);
+  const dateKeyOf = d => monthKeyOf(d) + '-' + p2(d.getDate());
 
   values.forEach((row, i) => {
     const isBlank = row.every(v => v === '' || v === null);
@@ -90,10 +95,10 @@ function buildNormalizedRecords_(values) {
       sourceId: cleanString_(row[C.SOURCE_ID - 1]),
       lastUpdateRaw: cleanString_(row[C.LAST_UPDATE - 1]), // NOTE: not a timestamp — see README limitations
       recordId: recordId,
-      recordIdDisplay: recordId ? formatTimestamp_(recordId) : '',
+      recordIdDisplay: recordId ? (entryDate ? dateKeyOf(entryDate) + ' ' + p2(entryDate.getHours()) + ':' + p2(entryDate.getMinutes()) : cleanString_(recordId)) : '',
       date: parsedDate,
-      dateKey: parsedDate ? toDateKey_(parsedDate) : null,
-      monthKey: parsedDate ? toMonthKey_(parsedDate) : null, // derived, not read from sheet
+      dateKey: parsedDate ? dateKeyOf(parsedDate) : null,
+      monthKey: parsedDate ? monthKeyOf(parsedDate) : null, // derived, not read from sheet
       year: parsedDate ? parsedDate.getFullYear() : null,
       month: parsedDate ? parsedDate.getMonth() + 1 : null,
       day: parsedDate ? parsedDate.getDate() : null,
@@ -170,6 +175,7 @@ const CACHE_META_KEY_ = 'fs_master_values_v4_meta';
 const CACHE_CHUNK_PREFIX_ = 'fs_master_values_v4:';
 const CACHE_CHUNK_CHARS_ = 90000;   // base64 (ASCII) => 90KB لكل قطعة، تحت حد 100KB
 const CACHE_MAX_CHUNKS_ = 60;
+function cacheTtl_() { return Math.max(Number(CONFIG.CACHE_TTL_SECONDS) || 0, 600); }   // 10 دقائق على الأقل (كانت 60ث فتُعاد القراءة والمعالجة كل دقيقة)
 
 function cacheReplacer_(key, value) {
   const orig = this[key];
@@ -223,8 +229,8 @@ function cachePutValues_(cache, values) {
     const meta = { gen: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), chunks: chunks.length, length: s.length };
     const obj = {};
     cacheChunkKeys_(meta).forEach((k, i) => { obj[k] = chunks[i]; });
-    cache.putAll(obj, CONFIG.CACHE_TTL_SECONDS);
-    cache.put(CACHE_META_KEY_, JSON.stringify(meta), CONFIG.CACHE_TTL_SECONDS);
+    cache.putAll(obj, cacheTtl_());
+    cache.put(CACHE_META_KEY_, JSON.stringify(meta), cacheTtl_());
   } catch (e) { /* الكاش تحسين فقط — لا يكسر الطلب أبدًا */ }
 }
 
@@ -852,8 +858,8 @@ function analyticsCachePut_(cache, key, result) {
     }
     const obj = {};
     chunks.forEach((c, i) => { obj[key + ':' + i] = c; });
-    cache.putAll(obj, CONFIG.CACHE_TTL_SECONDS);
-    cache.put(key, JSON.stringify({ chunks: chunks.length, length: s.length }), CONFIG.CACHE_TTL_SECONDS);
+    cache.putAll(obj, cacheTtl_());
+    cache.put(key, JSON.stringify({ chunks: chunks.length, length: s.length }), cacheTtl_());
   } catch (e) { /* تحسين فقط */ }
 }
 
@@ -917,7 +923,7 @@ function diagnoseSpeed() {
   const log = [];
   const t = (label, fn) => { const s = Date.now(); const r = fn(); log.push(label + ': ' + (Date.now() - s) + ' ms'); return r; };
   const cache = CacheService.getScriptCache();
-  log.push('CACHE_TTL_SECONDS=' + CONFIG.CACHE_TTL_SECONDS);
+  log.push('CACHE_TTL_SECONDS=' + cacheTtl_());
   try { clearDataCache(); } catch (e) {}
   RECORDS_MEMO_ = null; FILTER_MEMO_ = null;
 
@@ -964,5 +970,5 @@ function probeSheet() {
   s = Date.now();
   const sm = buildNormalizedRecords_(sample.map(r => r.concat('')));
   L('build ' + n + ' rows: ' + (Date.now() - s) + ' ms');
-  L('CACHE_TTL_SECONDS=' + CONFIG.CACHE_TTL_SECONDS);
+  L('CACHE_TTL_SECONDS=' + cacheTtl_());
 }
