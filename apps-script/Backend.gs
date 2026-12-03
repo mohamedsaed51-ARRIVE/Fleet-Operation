@@ -50,13 +50,18 @@ function readMasterValues_() {
   const lastCol = 14; // through Employee column; 15-17 intentionally ignored
   if (lastRow < 2) return [];
 
-  const values = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
   // عمود shift (الفترة داخل الشيفت): نبحث عنه باسم الرأس "shift" ونضيف قيمته كعمود 15 لكل صف (فارغ لو غير موجود)
+  // قراءة واحدة للنطاق كله (بدل قراءتين منفصلتين) — أسرع على الشيتات الكبيرة
   const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   let shiftCol = -1;
   header.forEach((h, i) => { if (shiftCol < 0 && String(h).trim().toLowerCase() === 'shift') shiftCol = i + 1; });
-  const shiftVals = shiftCol > 0 ? sheet.getRange(2, shiftCol, lastRow - 1, 1).getValues() : null;
-  for (let i = 0; i < values.length; i++) values[i].push(shiftVals ? shiftVals[i][0] : '');
+  const width = Math.max(lastCol, shiftCol);
+  const raw = sheet.getRange(2, 1, lastRow - 1, width).getValues();
+  const values = raw.map(row => {
+    const out = row.slice(0, lastCol);
+    out.push(shiftCol > 0 ? row[shiftCol - 1] : '');
+    return out;
+  });
   cachePutValues_(cache, values);
   return values;
 }
@@ -806,7 +811,64 @@ function getPeriodAnalysis_(records) {
 }
 
 /* ---------------- الحزمة الكاملة ---------------- */
+/* ---------------- كاش ناتج التحليل ----------------
+ * ناتج getAnalytics صغير نسبيًا: نخزّنه (gzip + base64 على قطع) بمفتاح = جيل بيانات Master Data + الفلاتر.
+ * أي تحديث للبيانات (clearDataCache / انتهاء الكاش) يغيّر الجيل فيتجاهل الناتج القديم تلقائيًا.
+ * الكاش تحسين فقط: أي مشكلة => نحسب عادي. */
+const AN_CACHE_PREFIX_ = 'fs_an_v1:';
+const AN_CACHE_MAX_CHUNKS_ = 12;
+
+function analyticsCacheKey_(cache, filters) {
+  try {
+    const metaRaw = cache.get(CACHE_META_KEY_);
+    if (!metaRaw) return null;
+    const gen = JSON.parse(metaRaw).gen;
+    const h = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(filters || {})));
+    return AN_CACHE_PREFIX_ + gen + ':' + h;
+  } catch (e) { return null; }
+}
+
+function analyticsCacheGet_(cache, key) {
+  try {
+    const metaRaw = cache.get(key);
+    if (!metaRaw) return null;
+    const meta = JSON.parse(metaRaw), keys = [];
+    for (let i = 0; i < meta.chunks; i++) keys.push(key + ':' + i);
+    const got = cache.getAll(keys);
+    let b64 = '';
+    for (let i = 0; i < keys.length; i++) { if (typeof got[keys[i]] !== 'string') return null; b64 += got[keys[i]]; }
+    if (b64.length !== meta.length) return null;
+    return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(b64), 'application/x-gzip')).getDataAsString());
+  } catch (e) { return null; }
+}
+
+function analyticsCachePut_(cache, key, result) {
+  try {
+    const gz = Utilities.gzip(Utilities.newBlob(JSON.stringify(result), 'application/octet-stream', 'a.json'));
+    const s = Utilities.base64Encode(gz.getBytes()), chunks = [];
+    for (let pos = 0; pos < s.length; pos += CACHE_CHUNK_CHARS_) {
+      chunks.push(s.substring(pos, pos + CACHE_CHUNK_CHARS_));
+      if (chunks.length > AN_CACHE_MAX_CHUNKS_) return;
+    }
+    const obj = {};
+    chunks.forEach((c, i) => { obj[key + ':' + i] = c; });
+    cache.putAll(obj, CONFIG.CACHE_TTL_SECONDS);
+    cache.put(key, JSON.stringify({ chunks: chunks.length, length: s.length }), CONFIG.CACHE_TTL_SECONDS);
+  } catch (e) { /* تحسين فقط */ }
+}
+
 function getAnalytics(filters) {
+  const cache = CacheService.getScriptCache();
+  const hit0 = analyticsCacheKey_(cache, filters);
+  if (hit0) { const hit = analyticsCacheGet_(cache, hit0); if (hit) return hit; }
+  const result = computeAnalytics_(filters);
+  // الجيل قد يتكوّن أثناء الحساب (أول قراءة للشيت) فنعيد قراءة المفتاح بعد الحساب
+  const key = analyticsCacheKey_(cache, filters);
+  if (key) analyticsCachePut_(cache, key, result);
+  return result;
+}
+
+function computeAnalytics_(filters) {
   const records = getFilteredRecords_(filters);
   const total = records.length;
   const stats = outcomeStats_(records);
