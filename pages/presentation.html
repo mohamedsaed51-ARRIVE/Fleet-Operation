@@ -884,12 +884,26 @@ function fixPptx(buf){
           t=t.replace(/(<a:gd name="adj" fmla="val )(\d+)"/g,function(m,a,b){return a+Math.min(50000,+b)+'"'});
           z.file(n,t)}))}
     });
+    jobs.push(z.file("ppt/presentation.xml").async("string").then(function(t){
+      // الترتيب الصحيح: sldMasterIdLst ثم notesMasterIdLst ثم sldIdLst (PptxGenJS يكتبها بترتيب خاطئ عند وجود ملاحظات)
+      var m=t.match(/<p:notesMasterIdLst>[\s\S]*?<\/p:notesMasterIdLst>/);
+      if(m&&t.indexOf(m[0])>t.indexOf("<p:sldIdLst>")){t=t.replace(m[0],"").replace("<p:sldIdLst>",m[0]+"<p:sldIdLst>")}
+      z.file("ppt/presentation.xml",t)}));
     return Promise.all(jobs).then(function(){
       var names=Object.keys(z.files);
       return z.file("[Content_Types].xml").async("string").then(function(ct){
         ct=ct.replace(/<Override PartName="([^"]+)"[^>]*\/>/g,function(m,pn){return names.indexOf(pn.slice(1))>-1?m:""});
-        z.file("[Content_Types].xml",ct);
-        return z.generateAsync({type:"arraybuffer",compression:"DEFLATE"})})})});
+        // notesMaster يشارك theme1 مع slideMaster → كل master يحتاج theme خاصًا به
+        var nr="ppt/notesMasters/_rels/notesMaster1.xml.rels";
+        var th=z.file("ppt/theme/theme1.xml").async("string"),rl=z.file(nr)?z.file(nr).async("string"):Promise.resolve(null);
+        return Promise.all([th,rl]).then(function(r){
+          if(r[1]&&r[1].indexOf("theme/theme1.xml")>-1&&names.indexOf("ppt/theme/theme2.xml")<0){
+            z.file("ppt/theme/theme2.xml",r[0],{createFolders:false});
+            z.file(nr,r[1].replace("theme/theme1.xml","theme/theme2.xml"),{createFolders:false});
+            ct=ct.replace('<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>','$&<Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>')}
+          z.file("[Content_Types].xml",ct,{createFolders:false});
+          Object.keys(z.files).forEach(function(n){if(/\/$/.test(n))delete z.files[n]});   // إدخالات المجلدات داخل الـ ZIP تُفشل فتح الملف أحيانًا
+          return z.generateAsync({type:"arraybuffer",compression:"DEFLATE"})})})})});
 }
 function checkPptx(buf){
   var bad=[],dp=new DOMParser();
