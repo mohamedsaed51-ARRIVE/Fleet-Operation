@@ -125,7 +125,7 @@ table.tb tr.hl td{background:#FFF4D6} table.tb.sm{font-size:12.5px} table.tb.sm 
   <select id="month" aria-label="الشهر"></select>
   <div class="ms" id="fBr"><button type="button">الفرع: الكل ▾</button><div class="pn"></div></div>
   <div class="ms" id="fEmp"><button type="button">الموظف: الكل ▾</button><div class="pn"></div></div>
-  <div class="ms" id="fCmp"><button type="button" title="اختر فرعين أو أكثر لإضافة قسم مقارنة بينهم في العرض">مقارنة فروع: — ▾</button><div class="pn"></div></div>
+  <div class="ms" id="fCmp"><button type="button" title="اختر شهرين أو أكثر (حتى 6) لإضافة قسم مقارنة بينهم في العرض">مقارنة شهور: — ▾</button><div class="pn"></div></div>
   <span class="sp"></span>
   <span id="st" class="hide-s"></span>
   <button id="reload" type="button">تحديث البيانات</button>
@@ -230,6 +230,7 @@ function collect(ym){
   var o={ym:ym,from:from,set:set,range:!!from,list:list,prev:(!from&&list.length>1)?list[list.length-2]:null,S:{},SR:null,V:bridge("V")?bridge("V").data():null,R:null,hasS:!!bridge("S")};
   var jobs=list.map(function(m){return supportMonth(m).then(function(a){o.S[m]=a})});
   if(from)jobs.push(supportRange(from,ym).then(function(a){o.SR=a}));
+  Object.keys(FIL.cmp).forEach(function(m){if(list.indexOf(m)<0&&months.indexOf(m)>-1)jobs.push(supportMonth(m).then(function(a){o.S[m]=a}))});
   jobs.push(loadReporting().then(function(r){o.R=r}));
   return Promise.all(jobs).then(function(){if(!from)o.SR=o.S[ym];return o});
 }
@@ -245,22 +246,23 @@ var passE=function(n){return !anyK(FIL.emp)||!!FIL.emp[nk(n)]};
 var filtering=function(){return anyK(FIL.br)||anyK(FIL.emp)};
 function addOpt(kind,name){var n=String(name||"").trim();if(n&&n!=="غير محدد بالمصدر"&&n!=="(فارغ)"&&!FOPT[kind][nk(n)])FOPT[kind][nk(n)]=n}
 function collectOptions(){
-  FOPT={br:{},emp:{}};FOPT.cmp=FOPT.br;   // قائمة المقارنة تستخدم نفس خيارات الفروع
+  FOPT={br:{},emp:{},cmp:{}};months.forEach(function(m){FOPT.cmp[m]=ymLabel(m)});   // خيارات مقارنة الشهور
   var v=bridge("V");if(v){try{var D=v.data();D.O.concat(D.U).forEach(function(r){addOpt("br",r.br);addOpt("emp",r.emp)})}catch(e){}}
   if(sel&&X){Object.keys(X.S).forEach(function(m){var a=X.S[m];if(a){(a.branchOutcome||[]).forEach(function(r){addOpt("br",r.name)});(a.employeeOutcome||[]).forEach(function(r){addOpt("emp",r.name)})}})}
   if(X&&X.R){["rep","img"].forEach(function(k){var t=X.R[k];if(t)t.ROWS.forEach(function(r){addOpt("br",rv(t,r,"branch"))})})}
 }
 function drawFilter(kind,box,label,none){
   none=none||"الكل";
-  var el=$(box),keys=Object.keys(FOPT[kind]).sort(function(a,b){return FOPT[kind][a].localeCompare(FOPT[kind][b],"ar")});
+  var el=$(box),keys=Object.keys(FOPT[kind]).sort(function(a,b){return kind==="cmp"?(a<b?-1:1):FOPT[kind][a].localeCompare(FOPT[kind][b],"ar")});
   var pn=el.querySelector(".pn"),on=Object.keys(FIL[kind]).length;
   el.querySelector("button").textContent=label+": "+(on?on+" محدد":none)+" ▾";
   el.querySelector("button").className=on?"on":"";
   pn.innerHTML='<button type="button" class="clr">مسح التحديد</button>'+keys.map(function(k){return'<label><input type="checkbox" data-k="'+esc(k)+'"'+(FIL[kind][k]?" checked":"")+'>'+esc(FOPT[kind][k])+'</label>'}).join("");
-  pn.querySelector(".clr").onclick=function(){FIL[kind]={};drawFilters();if(X)build()};
-  pn.querySelectorAll("input").forEach(function(i){i.onchange=function(){var k=i.getAttribute("data-k");if(i.checked)FIL[kind][k]=1;else delete FIL[kind][k];el.querySelector("button").textContent=label+": "+(Object.keys(FIL[kind]).length||none)+(Object.keys(FIL[kind]).length?" محدد":"")+" ▾";el.querySelector("button").className=Object.keys(FIL[kind]).length?"on":"";if(X)build()}});
+  var after=function(){if(kind==="cmp"){if(X)refresh(false,true)}else if(X)build()};
+  pn.querySelector(".clr").onclick=function(){FIL[kind]={};drawFilters();after()};
+  pn.querySelectorAll("input").forEach(function(i){i.onchange=function(){var k=i.getAttribute("data-k");if(i.checked)FIL[kind][k]=1;else delete FIL[kind][k];el.querySelector("button").textContent=label+": "+(Object.keys(FIL[kind]).length||none)+(Object.keys(FIL[kind]).length?" محدد":"")+" ▾";el.querySelector("button").className=Object.keys(FIL[kind]).length?"on":"";after()}});
 }
-function drawFilters(){drawFilter("br","fBr","الفرع");drawFilter("emp","fEmp","الموظف");drawFilter("cmp","fCmp","مقارنة فروع","—")}
+function drawFilters(){drawFilter("br","fBr","الفرع");drawFilter("emp","fEmp","الموظف");drawFilter("cmp","fCmp","مقارنة شهور","—")}
 ["fBr","fEmp","fCmp"].forEach(function(id){var el=$(id);el.querySelector("button").onclick=function(e){e.stopPropagation();var o=el.classList.contains("open");document.querySelectorAll(".ms").forEach(function(x){x.classList.remove("open")});if(!o)el.classList.add("open")};el.querySelector(".pn").onclick=function(e){e.stopPropagation()}});
 document.addEventListener("click",function(){document.querySelectorAll(".ms").forEach(function(x){x.classList.remove("open")})});
 
@@ -656,48 +658,58 @@ function slides(X){
     }
   }
 
-  /* ===== مقارنة بين فروع مختارة (قائمة «مقارنة فروع») — مستقلة عن فلتر الفرع ===== */
-  var qK=Object.keys(FIL.cmp);
-  if(qK.length>=2){
-    var qN=qK.map(function(k){return FOPT.cmp[k]||k}),qTag="مقارنة الفروع — "+pn;
-    var qFind=function(a,k){return(a||[]).filter(function(r){return nk(r.name)===k})[0]};
-    var qChunk=function(a,n){var o=[];for(var i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o};
-    var qTop=function(a,fn){return a.slice().sort(function(x,y){return fn(y)-fn(x)}).slice(0,10)};
-    var qCT=null,qV=null,qR=null;
-    if(cur&&cur.branchOutcome)qCT=qK.map(function(k,i){var r=qFind(cur.branchOutcome,k)||{},pr=prevS&&prevS.branchOutcome?(qFind(prevS.branchOutcome,k)||{}):null;
-      return{n:qN[i],t:r.total||0,res:r.resolved||0,cf:r.confirmed||0,ok:okRate({total:r.total||0,resolved:r.resolved,confirmed:r.confirmed}),pt:pr?(pr.total||0):null}});
-    if(V)qV=qK.map(function(k,i){
-      var fl=function(r){return nk(r.br)===k&&passE(r.emp)},O=function(m,sec){return vn(V.O.filter(function(r){return inSet(m,r.m)&&(!sec||r.sec===sec)&&(sec||r.sec==="delivery"||r.sec==="cancel")&&fl(r)}))},U=function(m){return vn(V.U.filter(function(r){return inSet(m,r.m)&&fl(r)}))};
-      var d=O(set,"delivery"),c=O(set,"cancel"),u=U(set);return{n:qN[i],d:d,c:c,u:u,t:d+c+u,pt:prevYM?O(prevYM)+U(prevYM):null}});
-    if(X.R&&(X.R.rep||X.R.img)){var qCnt=function(t,k){return t?t.ROWS.filter(function(r){var kk=r.date?normYM(r.date):normYM(r.month);return inSet(set,kk)&&nk(rv(t,r,"branch"))===k}).length:null};
-      qR=qK.map(function(k,i){return{n:qN[i],rep:qCnt(X.R.rep,k),img:qCnt(X.R.img,k)}})}
-    if(qCT||qV||qR){
-      add(sl({cls:"steel",nofoot:1,nav:"مقارنة الفروع",body:'<div class="divider" style="flex-direction:column;gap:18px">مقارنة الفروع<div style="font-size:20px;font-weight:600;max-width:900px;text-align:center;line-height:1.7">'+qN.map(esc).join(" • ")+'</div><div style="font-size:16px;font-weight:400;opacity:.8">'+esc(pn)+'</div></div>'}));
-      /* نظرة عامة: كل المؤشرات المتاحة في جدول واحد */
-      var qH=[{h:"الفرع"}];if(qCT){qH.push({h:"حالات Control Tower"});qH.push({h:"نسبة الحل والتأكيد"})}
-      if(qV)qH.push({h:"إجمالي Validation"});if(qR){if(X.R.rep)qH.push({h:"عدم الإبلاغ"});if(X.R.img)qH.push({h:"عدم إرسال صورة المرتجع"})}
-      var qRows=qK.map(function(k,i){var r=[esc(qN[i])];
-        if(qCT){r.push(f(qCT[i].t));r.push(qCT[i].t?pc1(qCT[i].res+qCT[i].cf,qCT[i].t):"—")}
-        if(qV)r.push(f(qV[i].t));if(qR){if(X.R.rep)r.push(f(qR[i].rep));if(X.R.img)r.push(f(qR[i].img))}return r});
-      var qCh=qChunk(qRows,9);
-      qCh.forEach(function(ch,ci){add(sl({tag:qTag,title:"مقارنة الفروع — نظرة عامة"+(qCh.length>1?" ("+(ci+1)+"/"+qCh.length+")":""),nav:"مقارنة الفروع — نظرة عامة"+(qCh.length>1?" "+(ci+1):""),body:table(qH,ch)+'<div class="note" style="margin-top:12px">كل المؤشرات لفترة '+pn+'. نسبة الحل والتأكيد = (تم الحل + تم التأكيد) ÷ حالات الفرع. هذا القسم مستقل عن فلتر «الفرع».</div>'}))});
-      if(qCT){
-        var qc=qTop(qCT,function(r){return r.t}),qOk=qCT.filter(function(r){return r.t}).sort(function(a,b){return b.ok-a.ok});
-        add(sl({tag:qTag+" — Control Tower",title:"حجم الحالات ونسبة الحل والتأكيد لكل فرع",nav:"مقارنة الفروع — Control Tower",body:
-          '<div class="row" style="height:100%"><div class="fill"><div style="height:400px">'+vbars(qc.map(function(r){return r.n}),(prevS&&qc.some(function(r){return r.pt!=null})?[{name:ymName(prevYM),color:"#C8D4F7",vals:qc.map(function(r){return r.pt||0})}]:[]).concat([{name:pn,color:"var(--navy)",vals:qc.map(function(r){return r.t})}]))+'</div></div>'+
-          '<div class="col" style="width:520px"><div class="note" style="font-weight:800">نسبة الحل والتأكيد</div>'+hbars(qOk.map(function(r){var x=r.ok;return{l:r.n+" — "+f(r.t),v:x||0,t:x==null?"—":f1(x)+"%",c:x!=null&&x<60?"var(--red)":"var(--navy)"}}),{max:100})+'<div class="note">الأحمر = أقل من 60%. المعروض حتى 10 فروع حسب الحجم.</div></div></div>'}));
+  /* ===== مقارنة بين شهور مختارة (قائمة «مقارنة شهور») — تحترم فلتر الفرع والموظف ===== */
+  var qM=Object.keys(FIL.cmp).filter(function(m){return months.indexOf(m)>-1}).sort().slice(-6);
+  if(qM.length>=2){
+    var qTag="مقارنة الشهور",qL=qM.map(ymLabel),qPal=["#C8D4F7","#8FA3E8","var(--navy)","var(--gold)","var(--teal)","var(--red)"].slice(-qM.length);
+    var qCT=qM.map(function(m){
+      var a=X.S[m];if(!a)return null;var r;
+      if(anyK(FIL.br)){var rw=(a.branchOutcome||[]).filter(function(x){return passB(x.name)});r={total:sum(rw,function(x){return x.total}),resolved:sum(rw,function(x){return x.resolved||0}),confirmed:sum(rw,function(x){return x.confirmed||0})}}
+      else if(anyK(FIL.emp)){var re=(a.employeeOutcome||[]).filter(function(x){return passE(x.name)});r={total:sum(re,function(x){return x.total}),resolved:sum(re,function(x){return x.resolved||0}),confirmed:sum(re,function(x){return x.confirmed||0})}}
+      else{r=sMonthRow(a,m)||{};if(a.team&&a.team.total!=null)r={total:a.team.total,resolved:r.resolved,confirmed:r.confirmed}}
+      return{t:r.total||0,res:r.resolved||0,cf:r.confirmed||0}});
+    var qHasCT=qCT.some(Boolean);
+    var qVM=V?qM.map(function(m){var d=vn(vOps(V,m,"delivery")),c=vn(vOps(V,m,"cancel")),u=vn(vUnc(V,m));return{d:d,c:c,u:u,t:d+c+u}}):null;
+    var qRM=(X.R&&(X.R.rep||X.R.img))?qM.map(function(m){var a=rptRows(X.R.rep,m),b=rptRows(X.R.img,m);return{rep:a?a.length:null,img:b?b.length:null}}):null;
+    if(qHasCT||qVM||qRM){
+      add(sl({cls:"steel",nofoot:1,nav:"مقارنة الشهور",body:'<div class="divider" style="flex-direction:column;gap:18px">مقارنة الشهور<div style="font-size:22px;font-weight:600;max-width:1000px;text-align:center;line-height:1.7">'+qL.join(" • ")+'</div></div>'}));
+      var sg=function(n,d){return n==null||isNaN(n)?"—":bd((n>0?"+":n<0?"−":"")+(d?f1(Math.abs(n)):f(Math.abs(n))))};
+      var kRow=function(lab,vals,rateKind){   // vals: قيمة لكل شهر (أو null)
+        var a=vals[0],b=vals[vals.length-1],ok=a!=null&&b!=null;
+        var cells=vals.map(function(v){return v==null?"—":(rateKind?bd(f1(v)+"%"):f(v))});
+        var diff=ok?(rateKind?sg(b-a,1)+" نقطة":sg(b-a)):"—";
+        var chg=(ok&&!rateKind)?(a?sg((b-a)/a*100,1)+"%":"—"):"—";
+        return[lab].concat(cells,[diff,chg])};
+      var rows=[],pick=function(arr,fn){return arr.map(function(x){return x?fn(x):null})};
+      if(qHasCT){
+        rows.push(kRow("حالات Control Tower",pick(qCT,function(x){return x.t})));
+        rows.push(kRow("تم الحل",pick(qCT,function(x){return x.res})));
+        rows.push(kRow("تم التأكيد",pick(qCT,function(x){return x.cf})));
+        rows.push(kRow("نسبة الحل والتأكيد",pick(qCT,function(x){return x.t?(x.res+x.cf)/x.t*100:null}),1));
       }
-      if(qV){
-        var qv=qTop(qV,function(r){return r.t});
-        add(sl({tag:qTag+" — Validation",title:"Validation: تسليم وإلغاء وتأكيدات لكل فرع",nav:"مقارنة الفروع — Validation",body:
-          '<div style="height:410px">'+vbars(qv.map(function(r){return r.n}),[{name:"تسليم",color:"var(--navy)",vals:qv.map(function(r){return r.d})},{name:"إلغاء",color:"var(--gold)",vals:qv.map(function(r){return r.c})},{name:"تأكيدات",color:"var(--teal)",vals:qv.map(function(r){return r.u})}])+'</div>'+
-          '<div class="note" style="margin-top:10px">الإجمالي: '+qv.map(function(r){return esc(r.n)+" "+f(r.t)}).join(" — ")+'. المعروض حتى 10 فروع حسب الحجم.</div>'}));
+      if(qVM){rows.push(kRow("Validation — تسليم",qVM.map(function(x){return x.d})));rows.push(kRow("Validation — إلغاء",qVM.map(function(x){return x.c})));rows.push(kRow("Validation — تأكيدات",qVM.map(function(x){return x.u})));rows.push(kRow("إجمالي Validation",qVM.map(function(x){return x.t})))}
+      if(qRM){if(X.R.rep)rows.push(kRow("عدم الإبلاغ",qRM.map(function(x){return x.rep})));if(X.R.img)rows.push(kRow("عدم إرسال صورة المرتجع",qRM.map(function(x){return x.img})))}
+      var qHd=[{h:"المؤشر"}].concat(qL.map(function(l){return{h:l}}),[{h:"الفرق (آخر − أول)"},{h:"نسبة التغيّر"}]);
+      add(sl({tag:qTag,title:"مقارنة الشهور — "+qL[0]+" إلى "+qL[qL.length-1],nav:"مقارنة الشهور — نظرة عامة",body:table(qHd,rows)+
+        '<div class="note" style="margin-top:12px">الفرق = قيمة آخر شهر − قيمة أول شهر؛ للنسب بالنقطة المئوية، وللأعداد بالقيمة المطلقة ونسبة التغيّر. نسبة الحل والتأكيد = (تم الحل + تم التأكيد) ÷ الحالات.'+(filtering()?" مُطبَّق فلتر الفرع/الموظف على المؤشرات (Control Tower يتأثر بفلتر الفرع أو الموظف، وValidation وعدم الإبلاغ بحسب الفلتر المتاح لكل منهما).":"")+'</div>'}));
+      if(qHasCT){
+        var qOk=qM.map(function(m,i){var x=qCT[i];return{l:qL[i],v:x&&x.t?(x.res+x.cf)/x.t*100:0,t:x&&x.t?f1((x.res+x.cf)/x.t*100)+"%":"—",c:x&&x.t&&(x.res+x.cf)/x.t*100<60?"var(--red)":"var(--navy)"}});
+        add(sl({tag:qTag+" — Control Tower",title:"Control Tower: الحالات ونسبة الحل والتأكيد عبر الشهور",nav:"مقارنة الشهور — Control Tower",body:
+          '<div class="row" style="height:100%"><div class="fill"><div style="height:410px">'+vbars(qL,[{name:"الحالات",color:"var(--navy)",vals:pick(qCT,function(x){return x.t})},{name:"تم الحل",color:"var(--teal)",vals:pick(qCT,function(x){return x.res})},{name:"تم التأكيد",color:"var(--gold)",vals:pick(qCT,function(x){return x.cf})}])+'</div></div>'+
+          '<div class="col" style="width:480px"><div class="note" style="font-weight:800">نسبة الحل والتأكيد</div>'+hbars(qOk,{max:100})+'<div class="note">الأحمر = أقل من 60%.</div></div></div>'}));
+        var qBr=qM.every(function(m){return X.S[m]&&X.S[m].branchOutcome});
+        if(qBr){
+          var last=X.S[qM[qM.length-1]].branchOutcome.filter(function(r){return passB(r.name)}).sort(function(a,b){return b.total-a.total}).slice(0,6).map(function(r){return nk(r.name)});
+          if(last.length){
+            var qNm=function(k){var r=X.S[qM[qM.length-1]].branchOutcome.filter(function(x){return nk(x.name)===k})[0];return r?r.name:k};
+            add(sl({tag:qTag+" — الفروع",title:"حجم الحالات بالفرع عبر الشهور",nav:"مقارنة الشهور — الفروع",body:'<div style="height:410px">'+vbars(last.map(qNm),qM.map(function(m,i){return{name:qL[i],color:qPal[i],vals:last.map(function(k){var r=X.S[m].branchOutcome.filter(function(x){return nk(x.name)===k})[0];return r?r.total:0})}}))+'</div><div class="note" style="margin-top:10px">المعروض أعلى 6 فروع حجمًا في '+qL[qL.length-1]+'.</div>'}));
+          }
+        }
       }
-      if(qR){
-        var qr=qTop(qR,function(r){return(r.rep||0)+(r.img||0)}),qS=[];
-        if(X.R.rep)qS.push({name:"عدم الإبلاغ",color:"var(--red)",vals:qr.map(function(r){return r.rep||0})});
-        if(X.R.img)qS.push({name:"عدم إرسال صورة المرتجع",color:"var(--gold)",vals:qr.map(function(r){return r.img||0})});
-        add(sl({tag:qTag+" — عدم الإبلاغ",title:"عدم الإبلاغ وعدم إرسال صورة المرتجع لكل فرع",nav:"مقارنة الفروع — عدم الإبلاغ",body:'<div style="height:410px">'+vbars(qr.map(function(r){return r.n}),qS)+'</div><div class="note" style="margin-top:10px">عدد السجلات في '+pn+' لكل فرع. المعروض حتى 10 فروع حسب الحجم.</div>'}));
+      if(qVM)add(sl({tag:qTag+" — Validation",title:"Validation: تسليم وإلغاء وتأكيدات عبر الشهور",nav:"مقارنة الشهور — Validation",body:'<div style="height:430px">'+vbars(qL,[{name:"تسليم",color:"var(--navy)",vals:qVM.map(function(x){return x.d})},{name:"إلغاء",color:"var(--gold)",vals:qVM.map(function(x){return x.c})},{name:"تأكيدات",color:"var(--teal)",vals:qVM.map(function(x){return x.u})}])+'</div>'}));
+      if(qRM){
+        var qS=[];if(X.R.rep)qS.push({name:"عدم الإبلاغ",color:"var(--red)",vals:qRM.map(function(x){return x.rep||0})});if(X.R.img)qS.push({name:"عدم إرسال صورة المرتجع",color:"var(--gold)",vals:qRM.map(function(x){return x.img||0})});
+        add(sl({tag:qTag+" — عدم الإبلاغ",title:"عدم الإبلاغ وعدم إرسال صورة المرتجع عبر الشهور",nav:"مقارنة الشهور — عدم الإبلاغ",body:'<div style="height:430px">'+vbars(qL,qS)+'</div>'}));
       }
     }
   }
