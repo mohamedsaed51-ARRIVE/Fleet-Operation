@@ -760,7 +760,7 @@ function slideToPptx(root,s){
     if(!bg&&!uni&&!sd.some(Boolean))return;
     var rs=String(cs.borderTopLeftRadius),rad=/%/.test(rs)?parseFloat(rs)/100*Math.min(w,h):parseFloat(rs)||0,mn=Math.min(w,h)/2;
     var type="rect",rr=0;
-    if(rad>=mn-.5){type=Math.abs(w-h)<2?"ellipse":"roundRect";rr=mn}else if(rad>=3){type="roundRect";rr=rad}
+    if(rad>=mn-.5){type=Math.abs(w-h)<2?"ellipse":"roundRect";rr=mn*.99}else if(rad>=3){type="roundRect";rr=rad}
     var ln=uni?{w:sd[0].w,c:sd[0].c,dash:sd[0].st==="dashed"?"dash":sd[0].st==="dotted"?"sysDot":"solid"}:null,i=ln?ln.w/2:0;
     if(bg||ln)shape(type,x+i,y+i,w-2*i,h-2*i,bg,ln,rr);
     if(!uni){var T=sd[0],Rr=sd[1],B=sd[2],L=sd[3];
@@ -869,6 +869,28 @@ function slideToPptx(root,s){
   pseudo(root,"::after",rr);
 }
 /* فحص الملف الناتج قبل التسليم: XML صالح + اتساق أعمدة الجداول + أبعاد غير سالبة */
+/* تنظيف الملف الناتج: (1) مكتبة PptxGenJS تكتب <a:pPr> قبل كل مقطع نص داخل الفقرة الواحدة وهذا مخالف لـ OOXML
+   فيطلب PowerPoint «Repair» → نُبقي أول pPr فقط في كل فقرة. (2) أرقام shape فريدة داخل كل شريحة.
+   (3) حذف إدخالات [Content_Types] لأجزاء غير موجودة. (4) adj للمستطيل المدوّر ≤ 50000. */
+function fixPptx(buf){
+  return JSZip.loadAsync(buf).then(function(z){
+    var jobs=[];
+    Object.keys(z.files).forEach(function(n){
+      if(/^ppt\/slides\/slide\d+\.xml$/.test(n)){
+        jobs.push(z.file(n).async("string").then(function(t){
+          t=t.replace(/<a:p>[\s\S]*?<\/a:p>/g,function(p){
+            var k=0;return p.replace(/<a:pPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/g,function(m){return k++?"":m})});
+          var id=0;t=t.replace(/<p:cNvPr id="\d+"/g,function(){return'<p:cNvPr id="'+(++id)+'"'});
+          t=t.replace(/(<a:gd name="adj" fmla="val )(\d+)"/g,function(m,a,b){return a+Math.min(50000,+b)+'"'});
+          z.file(n,t)}))}
+    });
+    return Promise.all(jobs).then(function(){
+      var names=Object.keys(z.files);
+      return z.file("[Content_Types].xml").async("string").then(function(ct){
+        ct=ct.replace(/<Override PartName="([^"]+)"[^>]*\/>/g,function(m,pn){return names.indexOf(pn.slice(1))>-1?m:""});
+        z.file("[Content_Types].xml",ct);
+        return z.generateAsync({type:"arraybuffer",compression:"DEFLATE"})})})});
+}
 function checkPptx(buf){
   var bad=[],dp=new DOMParser();
   return JSZip.loadAsync(buf).then(function(z){
@@ -878,6 +900,9 @@ function checkPptx(buf){
       if(d.getElementsByTagName("parsererror").length){bad.push(n+": XML غير صالح");return}
       if(/^ppt\/slides\/slide\d+\.xml$/.test(n)){
         if(/(?:cx|cy)="-\d|NaN|undefined|Infinity/.test(t.replace(/<a:t>[^<]*<\/a:t>/g,"")))bad.push(n+": قيمة غير صالحة (سالبة/NaN)");
+        Array.prototype.forEach.call(d.getElementsByTagName("a:p"),function(p){if(p.getElementsByTagName("a:pPr").length>1)bad.push(n+": فقرة فيها أكثر من pPr")});
+        var ids=Array.prototype.map.call(d.getElementsByTagName("p:cNvPr"),function(x){return x.getAttribute("id")});
+        if(ids.length!==ids.filter(function(v,i){return ids.indexOf(v)===i}).length)bad.push(n+": أرقام أشكال مكررة");
         Array.prototype.forEach.call(d.getElementsByTagName("a:tbl"),function(tb){
           var g=tb.getElementsByTagName("a:gridCol").length;
           Array.prototype.forEach.call(tb.getElementsByTagName("a:tr"),function(row,ri){
@@ -905,7 +930,7 @@ function exportPptx(){
     });
     window.__pp=pp;
     btn.textContent="فحص الملف…";
-    return pp.write("arraybuffer").then(function(buf){
+    return pp.write("arraybuffer").then(fixPptx).then(function(buf){
       return checkPptx(buf).then(function(bad){
       var fn="Fleet_Support_Report_"+(X.range?X.from+"_to_":"")+sel+".pptx";
       var u=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.presentationml.presentation"})),a=document.createElement("a");
