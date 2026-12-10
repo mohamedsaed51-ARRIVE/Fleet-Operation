@@ -742,6 +742,8 @@ var PXI=96,PFONT="Arial";
 function pCol(s){var m=String(s||"").match(/rgba?\(([^)]+)\)/);if(!m)return null;var p=m[1].split(/[ ,\/]+/).filter(Boolean).map(parseFloat),a=p.length>3?p[3]:1;if(!(a>0))return null;
   return{hex:("000000"+((p[0]<<16)|(p[1]<<8)|p[2]).toString(16)).slice(-6).toUpperCase(),a:a}}
 var inch=function(v){return Math.round(v/PXI*10000)/10000};
+/* أي حرف تحكّم/surrogate غير صالح في XML (يأتي أحيانًا من الشيت) يجعل PowerPoint يطلب «Repair» */
+var xmlSafe=function(t){return String(t==null?"":t).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/g,function(m){return m.length>1?m.charAt(0):""})};
 function slideToPptx(root,s){
   var R=root.getBoundingClientRect(),ox=R.left,oy=R.top;
   var rel=function(r){return{x:r.left-ox,y:r.top-oy,w:r.width,h:r.height}};
@@ -781,7 +783,7 @@ function slideToPptx(root,s){
   function mk(t,q,rtl){
     var c=pCol(q.color)||{hex:"000000"},o={fontFace:PFONT,fontSize:Math.round(parseFloat(q.fontSize)*81)/100,bold:parseInt(q.fontWeight,10)>=600,italic:q.fontStyle==="italic",color:c.hex,rtlMode:rtl};
     if(/underline/.test(q.textDecorationLine))o.underline={style:"sng"};
-    return{text:t,options:o}}
+    return{text:xmlSafe(t),options:o}}
   function runsOf(el,rtl,bullet){
     var runs=[];
     (function go(n){n.childNodes.forEach(function(c){
@@ -860,13 +862,13 @@ function exportPptx(){
   .then(function(){return document.fonts&&document.fonts.ready})
   .then(function(){
     var pp=new PptxGenJS();pp.defineLayout({name:"ARR",width:1280/PXI,height:720/PXI});pp.layout="ARR";pp.rtlMode=true;
-    pp.title="تقرير أداء فريق Fleet Support — "+periodLabel(X);pp.author="قسم المتابعة — ARRIVE";
+    pp.title=xmlSafe("تقرير أداء فريق Fleet Support — "+periodLabel(X));pp.author="قسم المتابعة — ARRIVE";
     var secs=$("stage").querySelectorAll(".sl");
     secs.forEach(function(el,i){
       btn.textContent="شريحة "+(i+1)+" / "+secs.length;
       var c=el.cloneNode(true);c.classList.add("on");stage.innerHTML="";stage.appendChild(c);
       var sl=pp.addSlide();slideToPptx(c,sl);
-      sl.addNotes(String(deck[i].title||"").replace(/<[^>]*>/g,""));
+      sl.addNotes(xmlSafe(String(deck[i].title||"").replace(/<[^>]*>/g,"")));
     });
     window.__pp=pp;
     return pp.writeFile({fileName:"Fleet_Support_Report_"+(X.range?X.from+"_to_":"")+sel+".pptx"});
