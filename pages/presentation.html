@@ -750,7 +750,7 @@ function slideToPptx(root,s){
   var bg0=pCol(getComputedStyle(root).backgroundColor);s.background={color:bg0?bg0.hex:"FFFFFF"};
   function shape(type,x,y,w,h,fill,line,rad){
     w=Math.max(w,.5);h=Math.max(h,.5);var o={x:inch(x),y:inch(y),w:inch(w),h:inch(h),fill:fill?{color:fill.hex,transparency:Math.round((1-fill.a)*100)}:{type:"none"},line:line?{color:line.c.hex,width:line.w*.75,dashType:line.dash||"solid",transparency:Math.round((1-line.c.a)*100)}:{type:"none"}};
-    if(rad)o.rectRadius=inch(rad);s.addShape(type,o)}
+    s.addShape(type,o)}   /* بدون rectRadius: قيمة adj المخصصة لـ roundRect تجعل PowerPoint يطلب Repair؛ يُستخدم التدوير الافتراضي */
   function box(cs,x,y,w,h){
     if(!(w>.5&&h>.5))return;
     var op=parseFloat(cs.opacity);if(isNaN(op))op=1;
@@ -760,7 +760,7 @@ function slideToPptx(root,s){
     if(!bg&&!uni&&!sd.some(Boolean))return;
     var rs=String(cs.borderTopLeftRadius),rad=/%/.test(rs)?parseFloat(rs)/100*Math.min(w,h):parseFloat(rs)||0,mn=Math.min(w,h)/2;
     var type="rect",rr=0;
-    if(rad>=mn-.5){type=Math.abs(w-h)<2?"ellipse":"roundRect";rr=mn*.99}else if(rad>=3){type="roundRect";rr=rad}
+    if(rad>=mn-.5){type=Math.abs(w-h)<2?"ellipse":"roundRect";rr=mn*.99}else if(rad>=3){type=rad/Math.min(w,h)>=.08?"roundRect":"rect";rr=rad}
     var ln=uni?{w:sd[0].w,c:sd[0].c,dash:sd[0].st==="dashed"?"dash":sd[0].st==="dotted"?"sysDot":"solid"}:null,i=ln?ln.w/2:0;
     if(bg||ln)shape(type,x+i,y+i,w-2*i,h-2*i,bg,ln,rr);
     if(!uni){var T=sd[0],Rr=sd[1],B=sd[2],L=sd[3];
@@ -881,7 +881,7 @@ function fixPptx(buf){
           t=t.replace(/<a:p>[\s\S]*?<\/a:p>/g,function(p){
             var k=0;return p.replace(/<a:pPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/g,function(m){return k++?"":m})});
           var id=0;t=t.replace(/<p:cNvPr id="\d+"/g,function(){return'<p:cNvPr id="'+(++id)+'"'});
-          t=t.replace(/(<a:gd name="adj" fmla="val )(\d+)"/g,function(m,a,b){return a+Math.min(50000,+b)+'"'});
+          t=t.replace(/<a:avLst>\s*<a:gd [^>]*\/>\s*<\/a:avLst>/g,"<a:avLst/>");
           z.file(n,t)}))}
     });
     jobs.push(z.file("ppt/presentation.xml").async("string").then(function(t){
