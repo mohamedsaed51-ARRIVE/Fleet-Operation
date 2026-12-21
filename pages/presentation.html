@@ -749,7 +749,7 @@ function summarySlide(X,ms){
     var vm=V?vMonth(V,m):null,hv=vm&&vm.tot>0;
     var rp=(X.R&&X.R.rep)?rptRows(X.R.rep,m):null,im=(X.R&&X.R.img)?rptRows(X.R.img,m):null;
     var all=(ct!=null||hv)?(ct||0)+(hv?vm.tot:0):null,ok=r?okRate(r):null;
-    return[ymLabel(m),f(ct),ok==null?"—":bd(f1(ok)+"%"),f(hv?vm.del:null),f(hv?vm.can:null),f(hv?vm.unc:null),f(hv?vm.tot:null),f(all),f(rp?rp.length:null),f(im?im.length:null)];
+    return['<span style="white-space:nowrap">'+ymLabel(m)+'</span>',f(ct),ok==null?"—":bd(f1(ok)+"%"),f(hv?vm.del:null),f(hv?vm.can:null),f(hv?vm.unc:null),f(hv?vm.tot:null),f(all),f(rp?rp.length:null),f(im?im.length:null)];
   });
   var heads=[{h:"الشهر"},{h:"حالات Control Tower",c:"g1"},{h:"نسبة الحل والتأكيد",c:"g1"},{h:"Validation — مشاكل تسليم",c:"g3"},{h:"Validation — إلغاءات",c:"g3"},{h:"Validation — لم يتم تأكيدها",c:"g3"},{h:"إجمالي Validation",c:"g3"},{h:"إجمالي Fleet Support"},{h:"عدم الإبلاغ"},{h:"صور مرتجع لم تُرسل"}];
   var single=X.single;
@@ -828,7 +828,7 @@ function refresh(hard,quick){
   var my=++busy;clearTimeout(retryT);earlyMonths();
   if(deck.length<=2){$("msg").style.display="flex";$("msg").textContent="جارٍ قراءة بيانات اللوحات…"}
   if(hard){sCache={};rCache={}}
-  return waitReady(quick?0:(hard?60000:90000),quick?0:5000).then(function(){
+  return waitReady(quick?0:(hard?60000:90000),quick?0:30000).then(function(){
     if(my!==busy)return;
     status();
     fillMonths();
