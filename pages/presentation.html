@@ -121,7 +121,8 @@ table.tb tr.hl td{background:#FFF4D6} table.tb.sm{font-size:12.5px} table.tb.sm 
   <span class="cnt" id="cnt">—</span>
   <button id="next" type="button" title="التالي">التالي ›</button>
   <select id="jump" aria-label="انتقال إلى شريحة"></select>
-  <select id="monthFrom" aria-label="من شهر" title="لتجميع أكثر من شهر اختر شهر البداية هنا وشهر النهاية في القائمة التالية"></select>
+  <select id="mode" aria-label="طريقة العرض" title="طريقة العرض: شهر واحد / تجميع شهور بدون مقارنة / مقارنة شهور"><option value="single">عرض شهر واحد</option><option value="agg">تجميع شهور بدون مقارنة</option><option value="cmp">مقارنة شهور</option></select>
+  <select id="monthFrom" style="display:none" aria-label="من شهر" title="لتجميع أكثر من شهر اختر شهر البداية هنا وشهر النهاية في القائمة التالية"></select>
   <select id="month" aria-label="الشهر"></select>
   <div class="ms" id="fBr"><button type="button">الفرع: الكل ▾</button><div class="pn"></div></div>
   <div class="ms" id="fEmp"><button type="button">الموظف: الكل ▾</button><div class="pn"></div></div>
@@ -188,7 +189,7 @@ function waitReady(ms,grace){
 }
 
 /* ---------- جمع البيانات ---------- */
-var months=[],sel="",selFrom="",X=null,sCache={},rCache={};
+var months=[],sel="",selFrom="",X=null,sCache={},rCache={},mode="single";
 function collectMonths(){
   var set={},b;
   if(b=bridge("V")){try{(b.data().months||[]).forEach(function(m){var k=normYM(m.m);if(k)set[k]=1})}catch(e){}}
@@ -227,10 +228,12 @@ function supportRange(a,b){
 function collect(ym){
   var from=selFrom&&selFrom<ym?selFrom:"",set=from?monthsBetween(from,ym):[ym];
   var i=months.indexOf(ym),list=from?set.slice(-12):months.slice(Math.max(0,i-2),i+1);
-  var o={ym:ym,from:from,set:set,range:!!from,list:list,prev:(!from&&list.length>1)?list[list.length-2]:null,S:{},SR:null,V:bridge("V")?bridge("V").data():null,R:null,hasS:!!bridge("S")};
+  if(mode==="single"&&!from)list=[ym];   // عرض شهر واحد: تفاصيل الشهر المختار فقط (المقارنة الإجمالية في شريحة الملخص)
+  var o={ym:ym,from:from,set:set,range:!!from,list:list,prev:(!from&&list.length>1)?list[list.length-2]:null,S:{},SR:null,V:bridge("V")?bridge("V").data():null,R:null,hasS:!!bridge("S"),mode:mode,single:mode==="single"&&!from,cmpOn:mode==="cmp"};
   var jobs=list.map(function(m){return supportMonth(m).then(function(a){o.S[m]=a})});
   if(from)jobs.push(supportRange(from,ym).then(function(a){o.SR=a}));
   Object.keys(FIL.cmp).forEach(function(m){if(list.indexOf(m)<0&&months.indexOf(m)>-1)jobs.push(supportMonth(m).then(function(a){o.S[m]=a}))});
+  if(mode==="single")months.slice(-12).forEach(function(m){if(!(m in o.S))jobs.push(supportMonth(m).then(function(a){o.S[m]=a}))});   // شريحة الملخص تقارن كل الشهور المتاحة
   jobs.push(loadReporting().then(function(r){o.R=r}));
   return Promise.all(jobs).then(function(){if(!from)o.SR=o.S[ym];return o});
 }
@@ -262,7 +265,7 @@ function drawFilter(kind,box,label,none){
   pn.querySelector(".clr").onclick=function(){FIL[kind]={};drawFilters();after()};
   pn.querySelectorAll("input").forEach(function(i){i.onchange=function(){var k=i.getAttribute("data-k");if(i.checked)FIL[kind][k]=1;else delete FIL[kind][k];el.querySelector("button").textContent=label+": "+(Object.keys(FIL[kind]).length||none)+(Object.keys(FIL[kind]).length?" محدد":"")+" ▾";el.querySelector("button").className=Object.keys(FIL[kind]).length?"on":"";after()}});
 }
-function drawFilters(){drawFilter("br","fBr","الفرع");drawFilter("emp","fEmp","الموظف");drawFilter("cmp","fCmp","مقارنة شهور","—")}
+function drawFilters(){drawFilter("br","fBr","الفرع");drawFilter("emp","fEmp","الموظف");drawFilter("cmp","fCmp",mode==="agg"?"الشهور":"مقارنة شهور","—")}
 ["fBr","fEmp","fCmp"].forEach(function(id){var el=$(id);el.querySelector("button").onclick=function(e){e.stopPropagation();var o=el.classList.contains("open");document.querySelectorAll(".ms").forEach(function(x){x.classList.remove("open")});if(!o)el.classList.add("open")};el.querySelector(".pn").onclick=function(e){e.stopPropagation()}});
 document.addEventListener("click",function(){document.querySelectorAll(".ms").forEach(function(x){x.classList.remove("open")})});
 
@@ -350,7 +353,7 @@ function slides(X){
   add(sl({cls:"dark cover",nofoot:1,nav:"الغلاف",body:'<div class="cv"><h1>تقرير أداء فريق Fleet Support</h1><p>Validation — Control Tower</p><p class="by">مقدَّم إلى: الإدارة التنفيذية &nbsp;|&nbsp; مقدَّم من: إدارة قسم المتابعة</p><div class="mo">'+lab+'</div></div>'}));
 
   /* 1ب) أهداف أقسام Fleet Support (نص ثابت كما في تقرير أكتوبر) */
-  if(!filtering()){
+  {   // أهداف الأقسام: نص ثابت يظهر دائمًا (لا يتأثر بالفلاتر)
     var goalsCT=["رفع معدل نجاح عمليات التسليم","تقليل حالات الفشل التي يمكن معالجتها لحظيًا","تقليل وقت انتظار المندوب مع المرسل إليه","سرعة التواصل مع المرسل إليه أو الراسل","توثيق الإجراءات على السيستم والشيت","إبلاغ المندوب برد الراسل أو المرسل إليه بوضوح"],
         goalsV=["زيادة نسبة حل مشاكل التسليم","إعادة أكبر عدد من الشحنات لدورة التوزيع","تقليل حالات الإلغاء والمرتجعات","تحسين سرعة التعامل مع المشاكل","تسجيل الـ Updates بصورة صحيحة على السيستم","توثيق نتائج التواصل والإجراءات لكل شحنة"];
     var goalBox=function(t,g){return'<div class="box fill"><div class="kb navy" style="padding:10px 16px;margin-bottom:10px"><div class="l" style="font-size:20px;font-weight:800">'+t+'</div></div>'+g.map(function(x,i){return'<div style="display:flex;align-items:center;gap:12px;padding:9px 4px;border-bottom:1px solid #E5E9F2"><span style="flex:none;width:30px;height:30px;border-radius:50%;background:var(--gold);color:#fff;font-weight:800;text-align:center;line-height:30px">'+(i+1)+'</span><span style="font-size:16px">'+x+'</span></div>'}).join("")+'</div>'};
@@ -358,7 +361,7 @@ function slides(X){
   }
 
   /* 1ج) مقارنة إجمالي الأوردرات شهريًا: Validation مقابل Control Tower */
-  if(V&&!filtering()){
+  if(V&&!filtering()&&!X.single){
     var cm=X.list.map(function(m){var v=vMonth(V,m),r=X.S[m]?sMonthRow(X.S[m],m):null,c=r&&r.total!=null?r.total:null;return{m:m,v:v.tot,c:c,t:v.tot+(c||0),ok:c!=null}}).filter(function(x){return x.ok});
     if(cm.length>1){
       var cmr=cm.slice().reverse(),heads=[{h:"النوع"}];
@@ -390,7 +393,7 @@ function slides(X){
 
     /* 5) حجم الحالات شهريًا */
     var mrows=X.list.map(function(m){var r=sMonthRow(X.S[m],m);return r?{m:m,t:r.total}:null}).filter(Boolean);
-    if(mrows.length){
+    if(mrows.length&&!X.single){
       var first=mrows[0],last=mrows[mrows.length-1],chg=first.t&&mrows.length>1?(last.t-first.t)/first.t*100:null;
       add(sl({tag:"الفروقات الشهرية",title:"حجم الحالات: "+mrows.map(function(r){return ymName(r.m)}).join(" و"),nav:"حجم الحالات شهريًا",body:
         '<div class="row" style="height:100%"><div class="fill">'+vbars(mrows.map(function(r){return ymName(r.m)}),[{vals:mrows.map(function(r){return r.t}),color:"var(--navy)"}])+'</div>'+
@@ -435,7 +438,12 @@ function slides(X){
     /* 7) نسبة الحل لكل موظفة: شهر سابق مقابل الحالي */
     var eo=(cur.employeeOutcome||[]).filter(function(r){return r.total>0&&passE(r.name)});
     if(eo.length){
-      if(prevS&&prevS.employeeOutcome){
+      if(X.single){
+        var top1=eo.slice().sort(function(a,b){return b.total-a.total}).slice(0,6),low1=top1.filter(function(r){var x=okRate(r);return x!=null&&x<60});
+        add(sl({tag:"Control Tower — الموظفون",title:"نسبة الحل لكل موظف — "+pn,nav:"نسبة الحل لكل موظف",body:
+          '<div style="height:400px">'+vbars(top1.map(function(r){return r.name}),[{name:pn,color:"var(--navy)",vals:top1.map(function(r){var x=okRate(r);return x==null?null:Math.round(x)})}],{max:100,fmt:function(v){return v+"%"}})+'</div>'+
+          '<div class="note" style="margin-top:10px;color:var(--red)">'+(low1.length?"نسبة الحل أقل من 60% لدى: "+low1.map(function(r){return esc(r.name)+" ("+Math.round(okRate(r))+"%)"}).join("، ")+" — تستحق متابعة فردية.":"لا توجد موظفة نسبة حلها أقل من 60% بين أعلى 6 موظفات حجمًا.")+'</div><div class="note">نسبة الحل = (تم الحل + تم التأكيد) ÷ إجمالي حالات الموظفة. المعروض أعلى 6 موظفات حجمًا في '+pn+'.</div>'}));
+      } else if(prevS&&prevS.employeeOutcome){
         var pm={};prevS.employeeOutcome.forEach(function(r){pm[r.name]=r});
         var top=eo.slice().sort(function(a,b){return b.total-a.total}).slice(0,6).filter(function(r){return pm[r.name]});
         if(top.length){
@@ -481,7 +489,12 @@ function slides(X){
     }
 
     /* 12) حجم الحالات بالفرع */
-    if(prevS&&prevS.branchOutcome&&cur.branchOutcome){
+    if(X.single&&cur.branchOutcome){
+      var tb1=cur.branchOutcome.filter(function(r){return passB(r.name)}).sort(function(a,b){return b.total-a.total}).slice(0,6);
+      if(tb1.length)add(sl({tag:"Control Tower — الفروع",title:"حجم الحالات بالفرع — "+pn,nav:"حجم الحالات بالفرع",body:
+        '<div style="height:410px">'+vbars(tb1.map(function(r){return r.name}),[{color:"var(--navy)",vals:tb1.map(function(r){return r.total})}])+'</div>'+
+        '<div class="note" style="margin-top:10px">أعلى فرع: '+esc(tb1[0].name)+" ("+f(tb1[0].total)+") — المعروض أعلى "+tb1.length+" فروع حجمًا في "+pn+".</div>"}));
+    } else if(prevS&&prevS.branchOutcome&&cur.branchOutcome){
       var pb={};prevS.branchOutcome.forEach(function(r){pb[r.name]=r.total});
       var tb=cur.branchOutcome.filter(function(r){return passB(r.name)}).sort(function(a,b){return b.total-a.total}).slice(0,6);
       if(tb.length){
@@ -603,7 +616,10 @@ function slides(X){
             ["الإجمالي",f(iT.tot),c4(iT.done,iT.tot),c4(iT.ret,iT.tot),c4(iT.wip,iT.tot)].concat(oth?[c4(iT.other,iT.tot)]:[]))}));
       }
       /* 24) مشاكل التسليم شهر مقابل شهر */
-      if(vp){
+      if(X.single){
+        add(sl({tag:tagV,title:"مشاكل التسليم — "+pn,nav:"مشاكل التسليم",body:
+          '<div class="row" style="height:100%"><div class="fill">'+vbars([pn],[{vals:[vm.del],color:"var(--navy)"}])+'</div><div class="col" style="width:340px">'+kb(f(vm.del),"مشكلة تسليم في "+pn,"","navy")+'</div></div>'}));
+      } else if(vp){
         var df=vm.del-vp.del;
         add(sl({tag:tagV,title:"مشاكل التسليم — "+ymName(prevYM)+" مقابل "+pn,nav:"مشاكل التسليم — مقارنة",body:
           '<div class="row" style="height:100%"><div class="fill">'+vbars([ymName(prevYM),pn],[{vals:[vp.del,vm.del],color:"var(--navy)"}])+'</div><div class="col" style="width:340px">'+kb(f(vm.del),"مشكلة تسليم في "+pn,"","navy")+kb((df>0?"+":df<0?"−":"")+f(Math.abs(df)),(df>=0?"زيادة":"انخفاض")+" عن "+ymName(prevYM)+" ("+(vp.del?(df>0?"+":df<0?"−":"")+f1(Math.abs(df)/vp.del*100)+"%":"—")+")")+'</div></div>'}));
@@ -660,7 +676,7 @@ function slides(X){
 
   /* ===== مقارنة بين شهور مختارة (قائمة «مقارنة شهور») — تحترم فلتر الفرع والموظف ===== */
   var qM=Object.keys(FIL.cmp).filter(function(m){return months.indexOf(m)>-1}).sort().slice(-6);
-  if(qM.length>=2){
+  if(qM.length>=2&&X.cmpOn){
     var qTag="مقارنة الشهور",qL=qM.map(ymLabel),qPal=["#C8D4F7","#8FA3E8","var(--navy)","var(--gold)","var(--teal)","var(--red)"].slice(-qM.length);
     var qCT=qM.map(function(m){
       var a=X.S[m];if(!a)return null;var r;
@@ -723,15 +739,60 @@ function slides(X){
    العرض والتنقل
    ===================================================================== */
 var deck=[],idx=0,sizing=null;
+/* ---------- شريحة الملخص + بناء العرض حسب طريقة العرض ---------- */
+function aggMonths(){return Object.keys(FIL.cmp).filter(function(m){return months.indexOf(m)>-1}).sort()}
+function deckLabel(){return(mode==="agg"&&!X.range)?aggMonths().map(ymLabel).join(" • "):periodLabel(X)}
+function summarySlide(X,ms){
+  var V=X.V,filt=filtering();
+  var rows=ms.map(function(m){
+    var a=X.S[m],r=a?sMonthRow(a,m):null,ct=a?(a.team&&a.team.total!=null?a.team.total:(r&&r.total!=null?r.total:null)):null;
+    var vm=V?vMonth(V,m):null,hv=vm&&vm.tot>0;
+    var rp=(X.R&&X.R.rep)?rptRows(X.R.rep,m):null,im=(X.R&&X.R.img)?rptRows(X.R.img,m):null;
+    var all=(ct!=null||hv)?(ct||0)+(hv?vm.tot:0):null,ok=r?okRate(r):null;
+    return[ymLabel(m),f(ct),ok==null?"—":bd(f1(ok)+"%"),f(hv?vm.del:null),f(hv?vm.can:null),f(hv?vm.unc:null),f(hv?vm.tot:null),f(all),f(rp?rp.length:null),f(im?im.length:null)];
+  });
+  var heads=[{h:"الشهر"},{h:"حالات Control Tower",c:"g1"},{h:"نسبة الحل والتأكيد",c:"g1"},{h:"Validation — مشاكل تسليم",c:"g3"},{h:"Validation — إلغاءات",c:"g3"},{h:"Validation — لم يتم تأكيدها",c:"g3"},{h:"إجمالي Validation",c:"g3"},{h:"إجمالي Fleet Support"},{h:"عدم الإبلاغ"},{h:"صور مرتجع لم تُرسل"}];
+  var single=X.single;
+  return sl({tag:"ملخص",title:single?"ملخص الإجماليات الأساسية لكل الشهور المتاحة":"ملخص الإجماليات الأساسية للشهور المختارة",nav:"ملخص الإجماليات",
+    sub:single?"الشهر المعروض في التفاصيل: "+ymLabel(X.ym):"",
+    body:table(heads,rows,null,{sm:rows.length>6})+'<div class="note" style="margin-top:12px">هذه الشريحة للإجماليات الأساسية فقط؛ تفاصيل '+(single?"الشهر المختار":"كل شهر")+' في الشرائح التالية. «—» = البيانات غير متاحة لهذا الشهر في المصدر (لم تُقدَّر).'+(filt?" الفلاتر النشطة تؤثر على Validation وعدم الإبلاغ فقط، وCT لا يتأثر.":"")+'</div>'});
+}
+function makeDeck(){
+  window.__aggEmpty=false;
+  if(mode==="agg"&&!X.range){
+    var ms=aggMonths();
+    if(!ms.length){window.__aggEmpty=true;return[]}
+    var L=[sl({cls:"dark cover",nofoot:1,nav:"الغلاف",body:'<div class="cv"><h1>تقرير أداء فريق Fleet Support</h1><p>Validation — Control Tower</p><p class="by">مقدَّم إلى: الإدارة التنفيذية &nbsp;|&nbsp; مقدَّم من: إدارة قسم المتابعة</p><div class="mo">'+ms.map(ymLabel).join(" • ")+'</div></div>'})];
+    L.push(summarySlide(X,ms));
+    ms.forEach(function(m){
+      var Xm={ym:m,from:"",set:[m],range:false,list:[m],prev:null,S:X.S,SR:X.S[m]||null,V:X.V,R:X.R,hasS:X.hasS,mode:"agg",single:true,cmpOn:false};
+      L.push(sl({cls:"steel",nofoot:1,nav:"شهر "+ymLabel(m),body:'<div class="divider">'+ymLabel(m)+'</div>'}));
+      slides(Xm).slice(1,-1).forEach(function(s){L.push(s)});
+    });
+    L.push(sl({cls:"dark cover",nofoot:1,nav:"الختام",body:'<div class="cv" style="top:280px;width:520px"><h1 style="font-size:48px">شكرًا لكم</h1><p>فريق Control Tower — Fleet Support | قسم المتابعة</p></div>'}));
+    return L;
+  }
+  var L2=slides(X);
+  if(mode==="single"&&X.single&&L2.length>2)L2.splice(1,0,summarySlide(X,months.slice(-12)));
+  return L2;
+}
+function applyMode(){
+  $("monthFrom").style.display="none";
+  $("month").style.display=(mode==="agg")?"none":"";
+  $("fCmp").style.display=(mode==="single")?"none":"";
+  $("mode").value=mode;
+  var b=$("fCmp").querySelector("button");b.title=mode==="agg"?"اختر الشهور التي تريدها في عرض واحد (كل شهر بتفاصيله بدون مقارنة)":"اختر شهرين أو أكثر (حتى 6) لإضافة قسم مقارنة بينهم في العرض";
+  drawFilters();
+}
 function build(){
   var st=$("stage");status();
-  deck=slides(X);
+  deck=makeDeck();
   st.innerHTML=deck.map(function(s){return s.html}).join("");
   var secs=st.querySelectorAll(".sl");
   secs.forEach(function(el,i){var p=el.querySelector(".pg");if(p)p.textContent=i+1});
   $("jump").innerHTML=deck.map(function(s,i){return'<option value="'+i+'">'+(i+1)+". "+esc(s.title.replace(/<[^>]*>/g,"")).slice(0,60)+'</option>'}).join("");
   $("msg").style.display=deck.length>2?"none":"flex";
-  if(deck.length<=2)$("msg").textContent="لا توجد بيانات كافية لهذا الشهر في اللوحات (تحقق من اتصال اللوحات).";
+  if(deck.length<=2)$("msg").textContent=window.__aggEmpty?"اختر شهرًا أو أكثر من قائمة «الشهور» لبناء العرض.":"لا توجد بيانات كافية لهذا الشهر في اللوحات (تحقق من اتصال اللوحات).";
   go(Math.min(idx,deck.length-1));
 }
 function go(i){
@@ -788,6 +849,11 @@ $("prev").onclick=function(){go(idx-1)};
 $("next").onclick=function(){go(idx+1)};
 $("jump").onchange=function(){go(+this.value)};
 $("month").onchange=function(){sel=this.value;fillMonths();refresh(false,true)};
+$("mode").onchange=function(){
+  mode=this.value;selFrom="";
+  if((mode==="agg"||mode==="cmp")&&!anyK(FIL.cmp)&&months.length>1){months.slice(-2).forEach(function(m){FIL.cmp[m]=1})}   // اختيار مبدئي لآخر شهرين
+  applyMode();refresh(false,true);
+};
 $("monthFrom").onchange=function(){selFrom=this.value;refresh(false,true)};
 $("reload").onclick=function(){
   var b=$("reload"),old=b.textContent;b.disabled=true;b.textContent="جارٍ التحديث…";
@@ -994,7 +1060,7 @@ function exportPptx(){
   .then(function(){return document.fonts&&document.fonts.ready})
   .then(function(){
     var pp=new PptxGenJS();pp.defineLayout({name:"ARR",width:1280/PXI,height:720/PXI});pp.layout="ARR";pp.rtlMode=true;
-    pp.title=xmlSafe("تقرير أداء فريق Fleet Support — "+periodLabel(X));pp.author="قسم المتابعة — ARRIVE";
+    pp.title=xmlSafe("تقرير أداء فريق Fleet Support — "+deckLabel());pp.author="قسم المتابعة — ARRIVE";
     var secs=$("stage").querySelectorAll(".sl");
     secs.forEach(function(el,i){
       btn.textContent="شريحة "+(i+1)+" / "+secs.length;
@@ -1006,7 +1072,7 @@ function exportPptx(){
     btn.textContent="فحص الملف…";
     return pp.write("arraybuffer").then(fixPptx).then(function(buf){
       return checkPptx(buf).then(function(bad){
-      var fn="Fleet_Support_Report_"+(X.range?X.from+"_to_":"")+sel+".pptx";
+      var fn="Fleet_Support_Report_"+((mode==="agg"&&!X.range)?aggMonths().join("_"):(X.range?X.from+"_to_":"")+sel)+".pptx";
       var u=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.presentationml.presentation"})),a=document.createElement("a");
       a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},5000);
       if(bad.length)alert("تنبيه: تم إنشاء الملف لكن الفحص وجد مشاكل في:\n"+bad.join("\n")+"\nأرسل هذه الرسالة للمطوّر.");
@@ -1024,7 +1090,7 @@ document.addEventListener("keydown",function(e){
   else if(k==="Home")go(0);else if(k==="End")go(deck.length-1);
 });
 window.addEventListener("resize",fit);
-fit();refresh(false);
+applyMode();fit();refresh(false);
 </script>
 </body>
 </html>
