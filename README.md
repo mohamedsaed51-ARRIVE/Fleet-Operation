@@ -37,3 +37,7 @@
 - `.github/workflows/sync-dashboards.yml` يسحب آخر نسخة من مستودعات اللوحات (المعرّفة في `.github/dashboard-sources.txt`) إلى `pages/` ويعمل commit تلقائيًا: كل ساعة، أو يدويًا من تبويب Actions، أو فورًا عند `repository_dispatch` بنوع `dashboard-updated`.
 - لا يستبدل ملفًا إلا لو المصدر HTML صالح ويحتوي الجسر `window.__deck` (المطلوب للملخص والعرض التقديمي). أي لوحة مصدرها لا يحتويه تُتخطّى وتظهر في ملخص تشغيل الـ Action.
 - لتحديث فوري عند أي push في مستودع لوحة: أضف في ذلك المستودع Action يستدعي `POST /repos/<owner>/Fleet-Operation/dispatches` بـ `{"event_type":"dashboard-updated"}` (يحتاج توكن بصلاحية contents:write على هذا المستودع).
+
+## المرجع المعتمد لمقارنة الشهور
+
+`reference/Fleet_Support_Report_October_November_2026.pptx` — القواعد في `CLAUDE.md`.
