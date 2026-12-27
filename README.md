@@ -38,6 +38,7 @@
 - لا يستبدل ملفًا إلا لو المصدر HTML صالح ويحتوي الجسر `window.__deck` (المطلوب للملخص والعرض التقديمي). أي لوحة مصدرها لا يحتويه تُتخطّى وتظهر في ملخص تشغيل الـ Action.
 - لتحديث فوري عند أي push في مستودع لوحة: أضف في ذلك المستودع Action يستدعي `POST /repos/<owner>/Fleet-Operation/dispatches` بـ `{"event_type":"dashboard-updated"}` (يحتاج توكن بصلاحية contents:write على هذا المستودع).
 
-## المرجع المعتمد لمقارنة الشهور
+## المراجع المعتمدة للتقارير
 
 `reference/Fleet_Support_Report_October_November_2026.pptx` — القواعد في `CLAUDE.md`.
+`reference/Fleet_Support_Report_November_2026_single_month.pptx` — مرجع الشهر الواحد أو الشهور المجمعة.
